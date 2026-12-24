@@ -59,7 +59,7 @@
 
 Реализовано в ветке `feature/antifraud-integration` репозитория web:
 
-- `src/antifraud/automation.ts` — признаки WebDriver и драйвера, мягкий балл, FNV-отпечаток (перенос из huntzu);
+- `src/antifraud/automation.ts` — признаки WebDriver и драйвера, мягкий балл, FNV-отпечаток;
 - `src/antifraud/activity.ts` — токен посетителя в `localStorage`, пачки до 20 событий раз в 5 с и при уходе со страницы (`keepalive`), Bearer при входе; после 404 или трёх сетевых сбоев сбор выключается до перезагрузки; флаг `VITE_ANTIFRAUD_ENABLED=false`;
 - события: `PAGE_VIEW` на смену маршрута, `SEARCH`, `MAP_MOVE`, `PLACE_VIEW`, `SUBMISSION_STARTED`, `SUBMISSION_SENT`, `REPORT_SENT`, `LOGIN`, `REGISTER` — только после успешного ответа API;
 - `RiskAssessmentPanel` на странице проверки: балл, полоса, факторы, сработавшие правила по-русски, бот-профиль автора; если оценки ещё нет — понятное сообщение и повтор;
@@ -72,4 +72,4 @@
 ## 7. Открытые вопросы
 
 1. Порядок слияния: catalog `feature/place-duplicates` → gateway → infrastructure → web.
-2. Пороги бот-скоринга подобраны по huntzu и синтетике; после запуска сверить распределение баллов на реальном трафике (метрики `antifraud.bot.score`, `antifraud.bot.events{band}`).
+2. Пороги бот-скоринга стартовые, подобраны на синтетике; после запуска сверить распределение баллов на реальном трафике (метрики `antifraud.bot.score`, `antifraud.bot.events{band}`).
