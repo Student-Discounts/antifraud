@@ -1,0 +1,123 @@
+server:
+  port: ${ANTIFRAUD_PORT:8086}
+  shutdown: graceful
+  tomcat:
+    threads:
+      max: 50
+spring:
+  application:
+    name: antifraud-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${ANTIFRAUD_DB_URL:jdbc:postgresql://localhost:5438/antifraud}
+    username: ${ANTIFRAUD_DB_USER:antifraud}
+    password: ${ANTIFRAUD_DB_PASSWORD:antifraud}
+    hikari:
+      maximum-pool-size: ${ANTIFRAUD_DB_POOL_SIZE:4}
+      minimum-idle: 1
+  flyway:
+    enabled: ${antifraud.risk.enabled}
+  data:
+    redis:
+      host: ${ANTIFRAUD_VALKEY_HOST:localhost}
+      port: ${ANTIFRAUD_VALKEY_PORT:6379}
+      password: ${ANTIFRAUD_VALKEY_PASSWORD:}
+      timeout: 300ms
+      connect-timeout: 1s
+  kafka:
+    bootstrap-servers: ${ANTIFRAUD_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      enable-auto-commit: false
+      auto-offset-reset: earliest
+      max-poll-records: 50
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.block.ms: 10000
+        delivery.timeout.ms: 10000
+        request.timeout.ms: 5000
+    listener:
+      auto-startup: ${antifraud.risk.enabled}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${ANTIFRAUD_AUTH_ISSUER:http://localhost:8000}
+          jwk-set-uri: ${ANTIFRAUD_AUTH_JWK_SET_URI:http://localhost:8080/.well-known/jwks.json}
+          audiences: student-discounts-api
+          jws-algorithms: RS256
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,redis,db
+logging:
+  pattern:
+    level: '%5p [correlationId=%X{correlationId:-}]'
+
+antifraud:
+  bot-scoring:
+    enabled: ${ANTIFRAUD_BOT_SCORING_ENABLED:true}
+    token-secret: ${ANTIFRAUD_TOKEN_SECRET:}
+    ip-hash-salt: ${ANTIFRAUD_IP_HASH_SALT:}
+    trusted-proxies: ${ANTIFRAUD_TRUSTED_PROXIES:127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+    token-ttl: 30d
+    profile-ttl: 7d
+    decoy-ttl: 6h
+    profile-smoothing: 0.3
+    index-size: 5000
+    velocity:
+      window: 60s
+      threshold: ${ANTIFRAUD_VELOCITY_THRESHOLD:60}
+    reputation:
+      window: 60m
+      bucket: 15m
+      velocity-threshold: 300
+      velocity-scale: 1200
+      distinct-threshold: 8
+      distinct-scale: 60
+      velocity-weight: 100
+      distinct-weight: 30
+      automation-weight: 25
+      decoy-weight: 0
+      header-weight: 15
+    weights:
+      known-automation: 50
+      header-inconsistency: 30
+      token-forged: 25
+      token-missing: 10
+      soft-automation: 10
+      velocity: 30
+      reputation: 63
+      decoy: 25
+      confirmed-floor: 90
+  risk:
+    enabled: ${ANTIFRAUD_RISK_ENABLED:true}
+    events-topic: submission.events.v1
+    assessments-topic: risk.events.v1
+    group-id: ${ANTIFRAUD_KAFKA_GROUP_ID:antifraud-risk-v1}
+    local-topics-enabled: ${ANTIFRAUD_LOCAL_TOPICS_ENABLED:false}
+    rules-version: risk-rules-v1
+    zone: Europe/Moscow
+    catalog-base-url: ${ANTIFRAUD_CATALOG_BASE_URL:http://localhost:8084}
+    bot-scoring-base-url: ${ANTIFRAUD_BOT_SCORING_BASE_URL:}
+    http-timeout: 2s
+    outbox-batch-size: 50
+    outbox-delay: 1s
