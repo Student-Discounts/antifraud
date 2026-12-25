@@ -1,0 +1,199 @@
+openapi: 3.1.0
+info:
+  title: Antifraud Service
+  version: 1.0.0
+  description: Бот-скоринг активности на сайте и объяснимая оценка риска заявок. Внешние пути доступны через Kong по префиксу /api/v1/antifraud.
+servers:
+  - url: http://localhost:8000
+tags:
+  - name: activity
+  - name: moderation
+  - name: internal
+paths:
+  /api/v1/antifraud/visitor-tokens:
+    post:
+      tags: [activity]
+      summary: Выдать или продлить подписанный токен посетителя
+      description: Если передан действующий или истёкший, но подлинный токен, идентификатор посетителя сохраняется. Ответ не кешируется.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token: {type: string, maxLength: 200}
+      responses:
+        '200':
+          description: Токен
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, visitorId, expiresIn]
+                properties:
+                  token: {type: string, examples: ['v1.6f0c….1766567890.Qk9U…']}
+                  visitorId: {type: string, format: uuid}
+                  expiresIn: {type: integer, description: секунды}
+        '400': {$ref: '#/components/responses/Problem'}
+  /api/v1/antifraud/events:
+    post:
+      tags: [activity]
+      summary: Принять пачку событий активности
+      description: Bearer необязателен; если он валиден, профиль пользователя обновляется вместе с профилем посетителя. Невалидный Bearer не приводит к ошибке. Kong ограничивает 120 запросов в минуту с IP и 16 КБ тела.
+      security: [{}, {bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [events]
+              properties:
+                token: {type: string, maxLength: 200}
+                events:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items:
+                    type: object
+                    required: [type]
+                    properties:
+                      type: {$ref: '#/components/schemas/ActivityType'}
+                client:
+                  type: object
+                  properties:
+                    webdriver: {type: boolean}
+                    driverArtifact: {type: boolean}
+                    automationScore: {type: integer, minimum: 0, maximum: 16}
+                    fingerprint: {type: string, pattern: '^[0-9a-f]{1,64}$'}
+      responses:
+        '202': {description: Принято}
+        '400': {$ref: '#/components/responses/Problem'}
+  /api/v1/antifraud/trap:
+    get:
+      tags: [activity]
+      summary: Скрытая ссылка-ловушка
+      description: Засчитывается только переход верхнего уровня (Sec-Fetch-Dest=document и Sec-Fetch-Mode=navigate) или запрос без заголовков Sec-Fetch. Всегда отвечает 204 с X-Robots-Tag noindex, nofollow.
+      responses:
+        '204': {description: Пусто}
+  /api/v1/antifraud/moderation/assessments/{submissionId}:
+    get:
+      tags: [moderation]
+      summary: Последняя оценка риска заявки или конкретной версии
+      security: [{bearer: []}]
+      parameters:
+        - {name: submissionId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: versionId, in: query, required: false, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Оценка
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Assessment'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+  /api/v1/antifraud/moderation/bot-scores/{subjectType}/{subjectId}:
+    get:
+      tags: [moderation]
+      summary: Бот-профиль пользователя или посетителя
+      security: [{bearer: []}]
+      parameters:
+        - {name: subjectType, in: path, required: true, schema: {enum: [users, visitors]}}
+        - {name: subjectId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Профиль
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BotProfile'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+  /api/v1/antifraud/moderation/bot-scores:
+    get:
+      tags: [moderation]
+      summary: Самые подозрительные субъекты
+      security: [{bearer: []}]
+      parameters:
+        - {name: subjectType, in: query, schema: {enum: [USER, VISITOR], default: USER}}
+        - {name: minScore, in: query, schema: {type: integer, minimum: 0, maximum: 100, default: 50}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200':
+          description: Профили по убыванию балла
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/BotProfile'}}
+  /internal/v1/bot-scores/users/{userId}:
+    get:
+      tags: [internal]
+      summary: Бот-профиль пользователя для других сервисов внутри кластера
+      description: Kong этот путь не публикует. Используется модулем риска, если он развёрнут отдельно от бот-скоринга.
+      parameters:
+        - {name: userId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Профиль
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BotProfile'}
+        '404': {$ref: '#/components/responses/Problem'}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer, bearerFormat: JWT, description: 'Access token Auth; для moderation нужна роль MODERATOR или SENIOR_MODERATOR'}
+  responses:
+    Problem:
+      description: application/problem+json
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            required: [type, title, status, code]
+            properties:
+              type: {type: string}
+              title: {type: string}
+              status: {type: integer}
+              code: {enum: [INVALID_REQUEST, MALFORMED_REQUEST, UNAUTHORIZED, FORBIDDEN, NOT_FOUND, ASSESSMENT_NOT_FOUND, SUBJECT_NOT_OBSERVED, METHOD_NOT_ALLOWED, UNSUPPORTED_MEDIA_TYPE, DEPENDENCY_UNAVAILABLE]}
+              instance: {type: string}
+  schemas:
+    ActivityType:
+      enum: [PAGE_VIEW, SEARCH, PLACE_VIEW, MAP_MOVE, SUBMISSION_STARTED, SUBMISSION_SENT, REPORT_SENT, LOGIN, REGISTER]
+    Assessment:
+      type: object
+      required: [id, submissionId, versionId, versionNo, authorId, score, band, partial, rulesVersion, factors, assessedAt]
+      properties:
+        id: {type: string, format: uuid}
+        submissionId: {type: string, format: uuid}
+        versionId: {type: string, format: uuid}
+        versionNo: {type: integer}
+        authorId: {type: string, format: uuid}
+        score: {type: integer, minimum: 0, maximum: 100}
+        band: {enum: [LOW, MEDIUM, HIGH]}
+        partial: {type: boolean}
+        rulesVersion: {type: string}
+        assessedAt: {type: string, format: date-time}
+        factors:
+          type: array
+          items:
+            $ref: 'events/risk-events-v1.schema.json#/$defs/factor'
+    BotProfile:
+      type: object
+      required: [subjectType, subjectId, score, band, confirmed, lastScore, peakScore, events, reasons, activity]
+      properties:
+        subjectType: {enum: [USER, VISITOR]}
+        subjectId: {type: string}
+        score: {type: integer, minimum: 0, maximum: 100, description: сглаженный балл; при подтверждённой автоматизации не ниже 90}
+        band: {enum: [CLEAN, SUSPICIOUS, BOT, HIGH]}
+        confirmed: {type: boolean}
+        lastScore: {type: integer}
+        peakScore: {type: integer}
+        events: {type: integer}
+        reasons: {type: object, additionalProperties: {type: integer}}
+        activity: {type: object, additionalProperties: {type: integer}}
+        firstSeenAt: {type: [string, 'null'], format: date-time}
+        lastSeenAt: {type: [string, 'null'], format: date-time}

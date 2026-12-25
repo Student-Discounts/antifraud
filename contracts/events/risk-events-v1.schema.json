@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://student-discounts/contracts/events/risk-events-v1.schema.json",
+  "title": "risk.events.v1",
+  "description": "Оценка риска версии заявки. Ключ сообщения — submissionId строкой. Балл не является решением и не меняет статус заявки.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventId", "eventType", "schemaVersion", "producer", "occurredAt", "correlationId", "data"],
+  "properties": {
+    "eventId": {"type": "string", "format": "uuid"},
+    "eventType": {"const": "RiskAssessed"},
+    "schemaVersion": {"const": 1},
+    "producer": {"const": "antifraud"},
+    "occurredAt": {"type": "string", "format": "date-time"},
+    "correlationId": {"type": "string", "minLength": 1},
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["submissionId", "versionId", "versionNo", "authorId", "score", "band", "partial", "rulesVersion", "factors", "assessedAt"],
+      "properties": {
+        "submissionId": {"type": "string", "format": "uuid"},
+        "versionId": {"type": "string", "format": "uuid"},
+        "versionNo": {"type": "integer", "minimum": 1},
+        "authorId": {"type": "string", "format": "uuid"},
+        "score": {"type": "integer", "minimum": 0, "maximum": 100},
+        "band": {"enum": ["LOW", "MEDIUM", "HIGH"]},
+        "partial": {"type": "boolean", "description": "true, если хотя бы один фактор не удалось проверить полностью"},
+        "rulesVersion": {"type": "string", "examples": ["risk-rules-v1"]},
+        "assessedAt": {"type": "string", "format": "date-time"},
+        "factors": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "items": {"$ref": "#/$defs/factor"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "factor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["factor", "contribution", "maxContribution", "availability", "rules"],
+      "properties": {
+        "factor": {"enum": ["DUPLICATES", "CONDITIONS", "EVIDENCE", "AUTHOR_HISTORY", "ACTUALITY", "BEHAVIOUR"]},
+        "contribution": {"type": "integer", "minimum": 0, "maximum": 25},
+        "maxContribution": {"enum": [25, 20, 15, 10]},
+        "availability": {"enum": ["AVAILABLE", "PARTIAL", "UNAVAILABLE"]},
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "points", "offerIndex", "detail"],
+            "properties": {
+              "code": {"type": "string", "pattern": "^[A-Z_]+$"},
+              "points": {"type": "integer", "minimum": 0},
+              "offerIndex": {"type": ["integer", "null"], "minimum": 0},
+              "detail": {"type": ["string", "null"]}
+            }
+          }
+        }
+      }
+    }
+  }
+}
